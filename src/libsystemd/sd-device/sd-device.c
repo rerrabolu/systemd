@@ -32,6 +32,8 @@
 #include "strv.h"
 #include "time-util.h"
 
+const char * const pseudo_subsystems[] = { "drivers", NULL };
+
 int device_new_aux(sd_device **ret) {
         sd_device *device;
 
@@ -582,7 +584,7 @@ _public_ int sd_device_new_from_subsystem_sysname(
                 if (r < 0)
                         return r;
 
-        } else if (streq(subsystem, "drivers")) {
+        } else if (device_is_pseudo_subsystem(subsystem)) {
                 r = device_new_from_pseudo_subsystem(&device, subsystem, sysname, name);
                 if (r < 0)
                         return r;
@@ -934,14 +936,14 @@ int device_read_uevent_file(sd_device *device) {
                 }
         }
 
-        r = device_in_subsystem(device, "drivers");
+        const char *pseudo;
+        r = device_get_pseudo_subsystem(device, &pseudo);
         if (r < 0)
-                log_device_debug_errno(device, r, "Failed to check if the device is a driver, ignoring: %m");
-        if (r > 0) {
-                r = device_set_pseudo_subsystem(device, "drivers");
+                log_device_debug_errno(device, r, "sd-device: Failed to check if the device is a pseudo-subsystem, ignoring: %m");
+        else if (r > 0) {
+                r = device_set_pseudo_subsystem(device, pseudo);
                 if (r < 0)
-                        log_device_debug_errno(device, r,
-                                               "sd-device: Failed to set driver subsystem, ignoring: %m");
+                        log_device_debug_errno(device, r, "sd-device: Failed to set pseudo-subsystem '%s', ignoring: %m", pseudo);
         }
 
         return 0;
@@ -1268,6 +1270,27 @@ int device_set_subsystem(sd_device *device, const char *subsystem) {
 
         device->subsystem_set = true;
         return free_and_replace(device->subsystem, s);
+}
+
+int device_get_pseudo_subsystem(sd_device *device, const char **ret) {
+        int r;
+
+        assert(device);
+
+        STRV_FOREACH(name, pseudo_subsystems) {
+                r = device_in_subsystem(device, *name);
+                if (r < 0)
+                        return r;
+                if (r > 0) {
+                        if (ret)
+                                *ret = *name;
+                        return 1;
+                }
+        }
+
+        if (ret)
+                *ret = NULL;
+        return 0;
 }
 
 int device_set_pseudo_subsystem(sd_device *device, const char *pseudo_subsystem) {
@@ -1842,13 +1865,13 @@ _public_ int sd_device_get_device_id(sd_device *device, const char **ret) {
                         if (r == O_DIRECTORY)
                                 return -EINVAL;
 
-                        r = device_in_subsystem(device, "drivers");
+                        const char *pseudo;
+                        r = device_get_pseudo_subsystem(device, &pseudo);
                         if (r < 0)
                                 return r;
                         if (r > 0)
-                                /* the 'drivers' pseudo-subsystem is special, and needs the real
-                                 * subsystem encoded as well */
-                                id = strjoin("+drivers:", ASSERT_PTR(device->subsystem_bus), ":", sysname);
+                                /* Pseudo-subsystem needs the real subsystem encoded as well */
+                                id = strjoin("+", pseudo, ":", ASSERT_PTR(device->subsystem_bus), ":", sysname);
                         else {
                                 const char *subsystem;
                                 r = sd_device_get_subsystem(device, &subsystem);

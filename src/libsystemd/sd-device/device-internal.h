@@ -5,9 +5,21 @@
 
 #include "forward.h"
 #include "iterator.h"
+#include "strv.h"
 
 #define OLDEST_UDEV_DATABASE_VERSION 1
 #define LATEST_UDEV_DATABASE_VERSION 1
+
+/* List of pseudo-subsystems recognised by sd-device.
+ *   "drivers" — driver entries under /sys/bus/<bus>/drivers/
+ *
+ * Each entry must be a valid sysfs subsystem name. The
+ * array is NULL-terminated for use with STRV_FOREACH. */
+extern const char * const pseudo_subsystems[];
+
+static inline bool device_is_pseudo_subsystem(const char *name) {
+        return strv_contains((char* const*) pseudo_subsystems, name);
+}
 
 struct sd_device {
         unsigned n_ref;
@@ -119,6 +131,7 @@ int device_set_devtype(sd_device *device, const char *devtype);
 int device_set_devnum(sd_device *device, const char *major, const char *minor);
 int device_set_subsystem(sd_device *device, const char *subsystem);
 int device_set_diskseq(sd_device *device, const char *str);
+int device_get_pseudo_subsystem(sd_device *device, const char **ret);
 int device_set_pseudo_subsystem(sd_device *device, const char *pseudo_subsystem);
 int device_set_driver(sd_device *device, const char *driver);
 int device_set_usec_initialized(sd_device *device, usec_t when);

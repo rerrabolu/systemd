@@ -451,14 +451,14 @@ static int device_verify(sd_device *device) {
                 return log_device_debug_errno(device, SYNTHETIC_ERRNO(EINVAL),
                                               "sd-device: Device created from strv or nulstr lacks devpath, subsystem, action or seqnum.");
 
-        r = device_in_subsystem(device, "drivers");
+        const char *pseudo;
+        r = device_get_pseudo_subsystem(device, &pseudo);
         if (r < 0)
-                return log_device_debug_errno(device, r, "sd-device: Failed to check if the device is a driver: %m");
+                return log_device_debug_errno(device, r, "sd-device: Failed to check if device is in a pseudo-subsystem: %m");
         if (r > 0) {
-                r = device_set_pseudo_subsystem(device, "drivers");
+                r = device_set_pseudo_subsystem(device, pseudo);
                 if (r < 0)
-                        return log_device_debug_errno(device, r,
-                                                      "sd-device: Failed to set driver subsystem: %m");
+                        return log_device_debug_errno(device, r, "sd-device: Failed to set pseudo-subsystem '%s': %m", pseudo);
         }
 
         return 0;
@@ -688,7 +688,7 @@ int device_clone_with_db(sd_device *device, sd_device **ret) {
                 if (r < 0)
                         return r;
 
-                if (streq(key, "SUBSYSTEM") && streq(val, "drivers")) {
+                if (streq(key, "SUBSYSTEM") && device_is_pseudo_subsystem(val)) {
                         r = free_and_strdup(&dest->subsystem_bus, device->subsystem_bus);
                         if (r < 0)
                                 return r;
