@@ -795,6 +795,13 @@ CHANGES WITH 263 in spe:
 
         Changes in libsystemd:
 
+        * sd-device gained support for the "slots" pseudo-subsystem to discover
+          and enumerate slot entries under /sys/bus/*/slots/. The new function
+          sd_device_get_slot_subsystem() returns the bus type a slot device
+          belongs to. Device IDs returned by sd_device_get_device_id() for slot
+          devices now use the format "+slots:<bus>:<sysname>" (e.g.
+          "+slots:pci:00000000") instead of "+<subsystem>:<sysname>".
+
         * sd-varlink-idl.h gained SD_VARLINK_EXPERIMENTAL, which may be used
           to mark Varlink interfaces, methods, errors, types, fields and enum
           values as experimental, together with _FULL variants of the

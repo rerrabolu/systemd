@@ -65,8 +65,10 @@
 
     <para>The <function>sd_device_enumerator_get_subsystem_first()</function> function enumerates all
     matching subsystem devices in <filename>/sys/module/</filename>, <filename>/sys/bus/</filename>,
-    and <filename>/sys/bus/<replaceable>SUBSYSTEM</replaceable>/drivers/</filename>
-    (such as <filename>/sys/bus/pci/drivers/</filename>). It returns a pointer to the first
+    <filename>/sys/bus/<replaceable>SUBSYSTEM</replaceable>/drivers/</filename>
+    (such as <filename>/sys/bus/pci/drivers/</filename>), and
+    <filename>/sys/bus/<replaceable>SUBSYSTEM</replaceable>/slots/</filename>
+    (such as <filename>/sys/bus/pci/slots/</filename>). It returns a pointer to the first
     <type>sd_device</type> object. If no devices are found <constant>NULL</constant> is returned.
     Note that this does <emphasis>not</emphasis> enumerate devices provided by
     <function>sd_device_enumerator_get_device_first/next()</function>. Hence, e.g.

@@ -32,7 +32,7 @@
 #include "strv.h"
 #include "time-util.h"
 
-const char * const pseudo_subsystems[] = { "drivers", NULL };
+const char * const pseudo_subsystems[] = { "drivers", "slots", NULL };
 
 int device_new_aux(sd_device **ret) {
         sd_device *device;
@@ -1360,6 +1360,8 @@ _public_ int sd_device_get_subsystem(sd_device *device, const char **ret) {
                         r = device_set_subsystem(device, "module");
                 else if (strstr(device->devpath, "/drivers/") || endswith(device->devpath, "/drivers"))
                         r = device_set_pseudo_subsystem(device, "drivers");
+                else if (strstr(device->devpath, "/slots/") || endswith(device->devpath, "/slots"))
+                        r = device_set_pseudo_subsystem(device, "slots");
                 else if (!isempty(PATH_STARTSWITH_SET(device->devpath, "/class/", "/bus/")))
                         r = device_set_subsystem(device, "subsystem");
                 else
@@ -1400,6 +1402,12 @@ int device_get_subsystem_bus(
                 *ret = device->subsystem_bus;
 
         return 0;
+}
+
+_public_ int sd_device_get_slot_subsystem(sd_device *device, const char **ret) {
+        assert_return(device, -EINVAL);
+
+        return device_get_subsystem_bus(device, "slots", ret);
 }
 
 _public_ int sd_device_get_driver_subsystem(sd_device *device, const char **ret) {
