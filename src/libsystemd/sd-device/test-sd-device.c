@@ -97,6 +97,133 @@ TEST(mdio_bus) {
         }
 }
 
+TEST(slots_bang) {
+        int r;
+
+        /* Test the slots pseudo-subsystem with a sysname that needs the
+         * '!' <-> '/' translation. Modeled on TEST(mdio_bus): CI machines
+         * have no /sys/bus/fake_pci/slots, so a fake one is created on a
+         * tmpfs over /sys/bus/ in a private mount namespace. */
+
+        if (getuid() != 0 || have_effective_cap(CAP_SYS_ADMIN) <= 0)
+                return (void) log_tests_skipped("Not privileged");
+        if (running_in_chroot() > 0)
+                return (void) log_tests_skipped("Running in chroot");
+
+        /* Run in a child with its own mount namespace, so the tmpfs over
+         * /sys/bus/ is invisible to the other tests in this binary. */
+        r = ASSERT_OK(pidref_safe_fork(
+                        "(slots_bang)",
+                        FORK_CLOSE_ALL_FDS|FORK_DEATHSIG_SIGTERM|FORK_REOPEN_LOG|FORK_LOG|FORK_WAIT|FORK_NEW_MOUNTNS|FORK_MOUNTNS_SLAVE,
+                        /* ret= */ NULL));
+        if (r == 0) {
+                const char *syspath = "/sys/bus/fake_pci/slots/112319!26";
+                const char *id = "+slots:fake_pci:112319!26";
+
+                /* All getters are checked against the same expected values,
+                 * whichever way the device object is created below. The
+                 * sysname is reported with '!' restored to '/', while the
+                 * syspath and the device ID keep the raw '!'. */
+                struct {
+                        int (*getter)(sd_device*, const char**);
+                        const char *val;
+                } table[] = {
+                        { sd_device_get_syspath,        syspath     },
+                        { sd_device_get_device_id,      id          },
+                        { sd_device_get_subsystem,      "slots"     },
+                        { sd_device_get_slot_subsystem, "fake_pci"  },
+                        { sd_device_get_sysname,        "112319/26" },
+                };
+
+                /* Our /sys/bus/ is a tmpfs, not the real sysfs mount. */
+                ASSERT_OK_ERRNO(setenv("SYSTEMD_DEVICE_VERIFY_SYSFS", "0", /* overwrite= */ false));
+
+                /* Hide the real buses and slots behind an empty tmpfs, so
+                 * the test is deterministic on every machine. */
+                ASSERT_OK(mount_nofollow_verbose(LOG_ERR, "tmpfs", "/sys/bus/", "tmpfs", /* flags= */ 0, /* options= */ NULL));
+
+                /* Create the fake slot directory together with an empty
+                 * uevent file. */
+                r = mkdir_p(syspath, 0755);
+                if (ERRNO_IS_NEG_PRIVILEGE(r)) {
+                        log_tests_skipped("Lacking privileges to create %s", syspath);
+                        _exit(EXIT_SUCCESS);
+                }
+                ASSERT_OK(r);
+
+                _cleanup_free_ char *uevent = path_join(syspath, "uevent");
+                ASSERT_NOT_NULL(uevent);
+                ASSERT_OK(touch(uevent));
+
+                /* --- object API -------------------------------------------- */
+
+                _cleanup_(sd_device_unrefp) sd_device *dev = NULL;
+                ASSERT_OK(sd_device_new_from_syspath(&dev, syspath));
+
+                FOREACH_ELEMENT(t, table) {
+                        const char *v;
+
+                        ASSERT_OK(t->getter(dev, &v));
+                        ASSERT_STREQ(v, t->val);
+                }
+
+                /* The device ID must parse back into the same device. */
+                dev = sd_device_unref(dev);
+                ASSERT_OK(sd_device_new_from_device_id(&dev, id));
+
+                FOREACH_ELEMENT(t, table) {
+                        const char *v;
+
+                        ASSERT_OK(t->getter(dev, &v));
+                        ASSERT_STREQ(v, t->val);
+                }
+
+                /* Looking up by the canonical sysname must find the same
+                 * device: the '/' must be translated to '!' for the
+                 * directory lookup. */
+                dev = sd_device_unref(dev);
+                ASSERT_OK(sd_device_new_from_subsystem_sysname(&dev, "slots", "fake_pci:112319/26"));
+
+                FOREACH_ELEMENT(t, table) {
+                        const char *v;
+
+                        ASSERT_OK(t->getter(dev, &v));
+                        ASSERT_STREQ(v, t->val);
+                }
+
+                /* --- enumeration with a slots match ------------------------ */
+
+                /* The slots scan also reports the bus's slots directory
+                 * itself, hence exactly two devices — nothing more,
+                 * nothing less. */
+                _cleanup_(sd_device_enumerator_unrefp) sd_device_enumerator *e = NULL;
+                ASSERT_OK(sd_device_enumerator_new(&e));
+                ASSERT_OK(sd_device_enumerator_add_match_subsystem(e, "slots", /* match= */ true));
+
+                unsigned n = 0;
+                FOREACH_SUBSYSTEM(e, d) {
+                        const char *w;
+
+                        ASSERT_OK(sd_device_get_syspath(d, &w));
+                        ASSERT_TRUE(STR_IN_SET(w, "/sys/bus/fake_pci/slots",
+                                                  "/sys/bus/fake_pci/slots/112319!26"));
+
+                        /* The implicit subsystem detection must also work
+                         * through the enumerator, not only via the explicit
+                         * lookups above. */
+                        ASSERT_OK(sd_device_get_subsystem(d, &w));
+                        ASSERT_STREQ(w, "slots");
+                        ASSERT_OK(sd_device_get_slot_subsystem(d, &w));
+                        ASSERT_STREQ(w, "fake_pci");
+
+                        n++;
+                }
+                ASSERT_EQ(n, 2u);
+
+                _exit(EXIT_SUCCESS);
+        }
+}
+
 static void test_sd_device_one(sd_device *d) {
         _cleanup_(sd_device_unrefp) sd_device *dev = NULL;
         const char *syspath, *sysname, *subsystem = NULL, *devname, *val;
